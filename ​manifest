@@ -1,0 +1,9 @@
+{
+  "name": "Diário de Trilhas",
+  "short_name": "Trilhas",
+  "description": "Diário de campo e trilhas offline com cartas e backup JSON.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#171614",
+  "theme_color": "#171614"
+}
