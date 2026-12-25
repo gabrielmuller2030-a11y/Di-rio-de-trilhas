@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Diário de Trilhas v4</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#171614">
+  <style>
+    :root { --bg: #171614; --card: #22201d; --text: #ece7df; --muted: #a69f93; --accent: #b88b4a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); padding: 16px; }
+    main { max-width: 900px; margin: 0 auto; display: grid; gap: 16px; }
+    form, .barra { background: var(--card); padding: 14px; border-radius: 12px; display: grid; gap: 10px; }
+    .linha { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+    input, textarea, select, button { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #3a3630; background: #141311; color: var(--text); }
+    button { background: var(--accent); color: #141311; font-weight: 600; border: none; cursor: pointer; }
+    button.sec { background: #2e2b27; color: var(--text); border: 1px solid #4a453d; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+    .carta {
+      position: relative;
+      overflow: hidden;
+      aspect-ratio: 3 / 4;
+      background: var(--card);
+      border: 1px solid #4a4236;
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .carta > * { position: relative; z-index: 1; }
+    body.foil-ativo .carta {
+      border: 1px solid transparent;
+      background:
+        linear-gradient(var(--card), var(--card)) padding-box,
+        linear-gradient(135deg, #6e5838, #c8a46e 25%, #5c5346 50%, #a88d63 75%, #4a4236) border-box;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 240, 210, 0.14);
+    }
+    body.foil-ativo .carta::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(
+        125deg,
+        transparent 18%,
+        rgba(220, 190, 130, 0.08) 38%,
+        rgba(140, 210, 225, 0.07) 50%,
+        rgba(210, 155, 220, 0.06) 62%,
+        transparent 82%
+      );
+      opacity: 0.9;
+    }
+    .topo-carta { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .tag { font-size: 12px; color: var(--accent); text-transform: uppercase; letter-spacing: .06em; }
+    .duracao-badge { font-size: 12px; color: var(--text); background: #2e2b27; border: 1px solid #4a453d; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+    .local { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+    .meta { font-size: 13px; color: var(--muted); }
+    .acoes { display: flex; gap: 8px; }
+    .status { font-size: 13px; color: var(--muted); }
+  </style>
+</head>
+<body class="foil-ativo">
+  <main>
+    <h1>Diário de Trilhas <span class="meta">v4</span></h1>
+
+    <form id="form-trilha">
+      <div class="linha">
+        <input id="nome" placeholder="Nome da trilha ou saída" required>
+        <input id="tag" placeholder="Tag (ex.: mata, mirante)" value="mata">
+        <input id="local" placeholder="Local / setor (opcional)">
+        <input id="duracao" placeholder="Duração (ex.: 1h20)">
+      </div>
+      <textarea id="nota" rows="2" placeholder="Observação rápida (clima, café, sensação)..."></textarea>
+      <button type="submit">Salvar carta</button>
+    </form>
+
+    <div class="barra">
+      <div class="linha">
+        <input id="busca" type="search" placeholder="Buscar por nome, nota, tag ou local...">
+        <select id="filtro-tag" aria-label="Filtrar por tag">
+          <option value="">Todas as tags</option>
+        </select>
+        <button type="button" class="sec" id="btn-limpar-filtro">Limpar filtro</button>
+      </div>
+      <div class="status" id="contador"></div>
+      <div class="linha">
+        <button type="button" class="sec" id="btn-foil">Efeito foil: Ligado</button>
+        <button type="button" class="sec" id="btn-exportar">Exportar JSON</button>
+        <label class="sec" style="padding:10px;border-radius:8px;text-align:center;cursor:pointer">
+          Importar JSON
+          <input type="file" id="input-importar" accept="application/json" hidden>
+        </label>
+      </div>
+    </div>
+
+    <section class="grid" id="lista"></section>
+  </main>
+
+  <script>
+    const CHAVE = "diario_trilhas_v1";
+    const $ = (id) => document.getElementById(id);
+    const ler = () => JSON.parse(localStorage.getItem(CHAVE) || "[]");
+    const salvar = (dados) => localStorage.setItem(CHAVE, JSON.stringify(dados));
+
+    function atualizarOpcoesTags(dados) {
+      const sel = $("filtro-tag");
+      const atual = sel.value;
+      const tags = [...new Set(dados.map((d) => (d.tag || "").trim()).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, "pt-BR"));
+      sel.innerHTML = `<option value="">Todas as tags</option>` +
+        tags.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+      sel.value = tags.includes(atual) ? atual : "";
+    }
+
+    function render() {
+      const dados = ler();
+      atualizarOpcoesTags(dados);
+
+      const termo = $("busca").value.trim().toLowerCase();
+      const tagSelecionada = $("filtro-tag").value;
+
+      const filtrados = dados
+        .map((item, idx) => ({ item, idx }))
+        .filter(({ item }) => {
+          const bateTag = !tagSelecionada || (item.tag || "").trim() === tagSelecionada;
+          const texto = `${item.nome || ""} ${item.nota || ""} ${item.tag || ""} ${item.local || ""} ${item.duracao || ""}`.toLowerCase();
+          const bateBusca = !termo || texto.includes(termo);
+          return bateTag && bateBusca;
+        });
+
+      $("contador").textContent = `Exibindo ${filtrados.length} de ${dados.length} registro(s)`;
+
+      $("lista").innerHTML = filtrados.length
+        ? filtrados.map(({ item, idx }) => `
+            <article class="carta">
+              <div>
+                <div class="topo-carta">
+                  <div class="tag">${esc(item.tag || "registro")}</div>
+                  ${item.duracao ? `<span class="duracao-badge">${esc(item.duracao)}</span>` : ""}
+                </div>
+                <h2 style="margin:6px 0 4px;font-size:18px">${esc(item.nome)}</h2>
+                ${item.local ? `<p class="local">${esc(item.local)}</p>` : ""}
+                <p style="margin:0;font-size:14px;line-height:1.4">${esc(item.nota || "")}</p>
+              </div>
+              <div>
+                <div class="meta">${esc(item.data)}</div>
+                <div class="acoes" style="margin-top:8px">
+                  <button type="button" class="sec" onclick="remover(${idx})">Excluir</button>
+                </div>
+              </div>
+            </article>
+          `).join("")
+        : `<p class="meta">Nenhuma carta corresponde ao filtro atual.</p>`;
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+
+    window.remover = (i) => {
+      const dados = ler();
+      dados.splice(i, 1);
+      salvar(dados);
+      render();
+    };
+
+    $("form-trilha").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const dados = ler();
+      dados.unshift({
+        nome: $("nome").value.trim(),
+        tag: $("tag").value.trim(),
+        local: $("local").value.trim(),
+        duracao: $("duracao").value.trim(),
+        nota: $("nota").value.trim(),
+        data: new Date().toLocaleDateString("pt-BR")
+      });
+      salvar(dados);
+      e.target.reset();
+      render();
+    });
+
+    $("busca").addEventListener("input", render);
+    $("filtro-tag").addEventListener("change", render);
+    $("btn-limpar-filtro").addEventListener("click", () => {
+      $("busca").value = "";
+      $("filtro-tag").value = "";
+      render();
+    });
+
+    $("btn-foil").addEventListener("click", () => {
+      const ativo = document.body.classList.toggle("foil-ativo");
+      $("btn-foil").textContent = ativo ? "Efeito foil: Ligado" : "Efeito foil: Desligado";
+    });
+
+    $("btn-exportar").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(ler(), null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "diario-trilhas-backup.json";
+      a.click();
+    });
+
+    $("input-importar").addEventListener("change", async (e) => {
+      const arq = e.target.files[0];
+      if (!arq) return;
+      const dados = JSON.parse(await arq.text());
+      if (Array.isArray(dados)) { salvar(dados); render(); }
+    });
+
+    render();
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js");
+      });
+    }
+  </script>
+</body>
+</html>
